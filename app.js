@@ -108,12 +108,12 @@ function extractOrderNoTarget(rawItems, pageWidth) {
   );
 
   if (foldHereItem) {
-    const cutY = (orderVal.y + (foldHereItem.y + foldHereItem.height)) / 2;
+    const cutY = foldHereItem.y + foldHereItem.height + 2.5;
     const leftEdge = productDetailsHeader
-      ? Math.max(10, productDetailsHeader.x - 6)
-      : 13;
+      ? Math.max(10, productDetailsHeader.x - 9.5)
+      : 12;
     const boxWidth = pageWidth - leftEdge * 2;
-    const rowHeight = 58;
+    const rowHeight = 60;
 
     return {
       mode: "new_row",
@@ -122,7 +122,7 @@ function extractOrderNoTarget(rawItems, pageWidth) {
       rowHeight,
       boxX: leftEdge,
       boxWidth,
-      labelX: productDetailsHeader ? productDetailsHeader.x : leftEdge + 6,
+      labelX: productDetailsHeader ? productDetailsHeader.x : leftEdge + 9.5,
     };
   }
 
@@ -209,7 +209,7 @@ async function renderNewRowPage(outDoc, srcDoc, pageIndex, target, boldFont, reg
     width: boxWidth,
     height: boxHeight,
     borderColor: rgb(0, 0, 0),
-    borderWidth: 1.5,
+    borderWidth: 1.4,
     color: rgb(1, 1, 1),
   });
 
