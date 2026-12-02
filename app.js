@@ -82,11 +82,6 @@ function extractOrderNoTarget(rawItems, pageWidth) {
   const orderHeader = findOrderNoHeader(items);
   if (!orderHeader) return null;
 
-  const colorHeader = items.find(
-    (item) =>
-      /^Color$/i.test(item.str) && Math.abs(item.y - orderHeader.y) <= 5
-  );
-
   const candidates = items
     .filter(
       (item) =>
@@ -101,19 +96,6 @@ function extractOrderNoTarget(rawItems, pageWidth) {
   if (candidates.length === 0) return null;
   const orderVal = candidates[0];
 
-  let colorRight = colorHeader ? colorHeader.x + colorHeader.width : 0;
-  if (colorHeader) {
-    const colorVal = items.find(
-      (item) =>
-        Math.abs(item.y - orderVal.y) <= 4 &&
-        item.x >= colorHeader.x - 12 &&
-        item.x + item.width < orderVal.x - 6
-    );
-    if (colorVal) {
-      colorRight = Math.max(colorRight, colorVal.x + colorVal.width);
-    }
-  }
-
   const productDetailsHeader = items.find(
     (item) =>
       /^Product\s*Details$/i.test(item.str) &&
@@ -121,27 +103,34 @@ function extractOrderNoTarget(rawItems, pageWidth) {
       item.y <= orderHeader.y + 30
   );
 
-  const boxRight = pageWidth - 20;
-  const minLeft = colorRight > 0 ? colorRight + 24 : orderVal.x - 45;
-  const availableWidth = Math.max(90, boxRight - minLeft);
-  const boxWidth = Math.min(210, availableWidth);
-  const boxX = boxRight - boxWidth;
-  const boxY = Math.max(8, orderVal.y - 4);
-  const boxTop = productDetailsHeader
-    ? productDetailsHeader.y + productDetailsHeader.height - 1
-    : orderHeader.y + 18;
-  const boxHeight = Math.max(30, boxTop - boxY);
+  const foldHereItem = items.find(
+    (item) => /Fold\s*Here/i.test(item.str) && item.y < orderVal.y
+  );
+
+  if (foldHereItem) {
+    const cutY = (orderVal.y + (foldHereItem.y + foldHereItem.height)) / 2;
+    const leftEdge = productDetailsHeader
+      ? Math.max(10, productDetailsHeader.x - 6)
+      : 13;
+    const boxWidth = pageWidth - leftEdge * 2;
+    const rowHeight = 58;
+
+    return {
+      mode: "new_row",
+      orderNo: orderVal.str,
+      cutY,
+      rowHeight,
+      boxX: leftEdge,
+      boxWidth,
+      labelX: productDetailsHeader ? productDetailsHeader.x : leftEdge + 6,
+    };
+  }
 
   return {
+    mode: "fallback",
     orderNo: orderVal.str,
     orderHeader,
     orderVal,
-    box: {
-      x: boxX,
-      y: boxY,
-      width: boxWidth,
-      height: boxHeight,
-    },
   };
 }
 
@@ -152,10 +141,10 @@ async function generateBarcodePngBytes(orderNo) {
     displayValue: true,
     font: "sans-serif",
     fontOptions: "bold",
-    fontSize: 24,
+    fontSize: 26,
     textMargin: 3,
     width: 4,
-    height: 68,
+    height: 82,
     margin: 4,
     background: "#ffffff",
     lineColor: "#000000",
@@ -168,34 +157,116 @@ async function generateBarcodePngBytes(orderNo) {
   return new Uint8Array(buffer);
 }
 
-async function stampOrderBarcodeOnPage(pdfDoc, page, target) {
+async function renderNewRowPage(outDoc, srcDoc, pageIndex, target, boldFont, regularFont) {
+  const {
+    rgb,
+    pushGraphicsState,
+    rectangle,
+    clip,
+    endPath,
+    popGraphicsState,
+  } = window.PDFLib;
+
+  const [embeddedPage] = await outDoc.embedPdf(srcDoc, [pageIndex]);
+  const srcPage = srcDoc.getPage(pageIndex);
+  const { width, height } = srcPage.getSize();
+  const outPage = outDoc.addPage([width, height]);
+
+  const { cutY, rowHeight, boxX, boxWidth, labelX, orderNo } = target;
+
+  outPage.pushOperators(
+    pushGraphicsState(),
+    rectangle(0, cutY, width, height - cutY),
+    clip(),
+    endPath()
+  );
+  outPage.drawPage(embeddedPage, { x: 0, y: 0 });
+  outPage.pushOperators(popGraphicsState());
+
+  outPage.pushOperators(
+    pushGraphicsState(),
+    rectangle(0, 0, width, cutY - rowHeight),
+    clip(),
+    endPath()
+  );
+  outPage.drawPage(embeddedPage, { x: 0, y: -rowHeight });
+  outPage.pushOperators(popGraphicsState());
+
+  outPage.drawRectangle({
+    x: 0,
+    y: cutY - rowHeight,
+    width,
+    height: rowHeight,
+    color: rgb(1, 1, 1),
+  });
+
+  const boxY = cutY - rowHeight + 4;
+  const boxHeight = rowHeight - 7;
+
+  outPage.drawRectangle({
+    x: boxX,
+    y: boxY,
+    width: boxWidth,
+    height: boxHeight,
+    borderColor: rgb(0, 0, 0),
+    borderWidth: 1.5,
+    color: rgb(1, 1, 1),
+  });
+
+  outPage.drawText("Order No. Barcode", {
+    x: labelX,
+    y: boxY + boxHeight - 17,
+    size: 10,
+    font: boldFont,
+    color: rgb(0, 0, 0),
+  });
+
+  outPage.drawText(orderNo, {
+    x: labelX,
+    y: boxY + boxHeight - 33,
+    size: 9.5,
+    font: regularFont,
+    color: rgb(0.2, 0.2, 0.2),
+  });
+
+  const pngBytes = await generateBarcodePngBytes(orderNo);
+  const pngImage = await outDoc.embedPng(pngBytes);
+  const maxBarcodeWidth = Math.min(250, boxWidth - 150);
+  const maxBarcodeHeight = boxHeight - 8;
+  const dims = pngImage.scaleToFit(maxBarcodeWidth, maxBarcodeHeight);
+  const drawX = boxX + boxWidth - dims.width - 10;
+  const drawY = boxY + (boxHeight - dims.height) / 2;
+
+  outPage.drawImage(pngImage, {
+    x: drawX,
+    y: drawY,
+    width: dims.width,
+    height: dims.height,
+  });
+}
+
+async function renderFallbackPage(outDoc, srcDoc, pageIndex, target) {
   const { rgb } = window.PDFLib;
+  const [embeddedPage] = await outDoc.embedPdf(srcDoc, [pageIndex]);
+  const srcPage = srcDoc.getPage(pageIndex);
+  const { width, height } = srcPage.getSize();
+  const outPage = outDoc.addPage([width, height]);
+  outPage.drawPage(embeddedPage, { x: 0, y: 0 });
+
   const pngBytes = await generateBarcodePngBytes(target.orderNo);
-  const pngImage = await pdfDoc.embedPng(pngBytes);
+  const pngImage = await outDoc.embedPng(pngBytes);
+  const dims = pngImage.scaleToFit(180, 32);
+  const drawX = width - dims.width - 20;
+  const drawY = Math.max(8, target.orderVal.y - 4);
 
-  const oh = target.orderHeader;
-  const ov = target.orderVal;
-  page.drawRectangle({
-    x: Math.min(oh.x, ov.x) - 6,
-    y: ov.y - 4,
-    width: Math.max(oh.right, ov.x + ov.width) - Math.min(oh.x, ov.x) + 12,
-    height: oh.y + 14 - (ov.y - 4),
+  outPage.drawRectangle({
+    x: drawX - 2,
+    y: drawY - 2,
+    width: dims.width + 4,
+    height: dims.height + 4,
     color: rgb(1, 1, 1),
   });
-
-  page.drawRectangle({
-    x: target.box.x,
-    y: target.box.y,
-    width: target.box.width,
-    height: target.box.height,
-    color: rgb(1, 1, 1),
-  });
-
-  const dims = pngImage.scaleToFit(target.box.width, target.box.height);
-  const drawX = target.box.x + target.box.width - dims.width;
-  const drawY = target.box.y + (target.box.height - dims.height) / 2;
-
-  page.drawImage(pngImage, {
+  outPage.drawImage(pngImage, {
     x: drawX,
     y: drawY,
     width: dims.width,
@@ -301,10 +372,17 @@ async function handlePdfFile(file) {
     const originalForText = rawBuffer.slice(0);
 
     const pdfJsDoc = await pdfjsLib.getDocument({ data: originalForText }).promise;
-    const pdfLibDoc = await window.PDFLib.PDFDocument.load(rawBuffer);
+    const srcDoc = await window.PDFLib.PDFDocument.load(rawBuffer);
+    const outDoc = await window.PDFLib.PDFDocument.create();
+    const boldFont = await outDoc.embedFont(
+      window.PDFLib.StandardFonts.HelveticaBold
+    );
+    const regularFont = await outDoc.embedFont(
+      window.PDFLib.StandardFonts.Helvetica
+    );
 
     const totalPages = pdfJsDoc.numPages;
-    const libPages = pdfLibDoc.getPages();
+    const srcPages = srcDoc.getPages();
     const results = [];
     let processedCount = 0;
     let skippedCount = 0;
@@ -313,22 +391,28 @@ async function handlePdfFile(file) {
       setProgress(i - 1, totalPages, `Processing page ${i} of ${totalPages}...`);
       const jsPage = await pdfJsDoc.getPage(i);
       const textContent = await jsPage.getTextContent();
-      const libPage = libPages[i - 1];
-      const { width } = libPage.getSize();
+      const srcPage = srcPages[i - 1];
+      const { width } = srcPage.getSize();
 
       const target = extractOrderNoTarget(textContent.items, width);
-      if (target) {
-        await stampOrderBarcodeOnPage(pdfLibDoc, libPage, target);
+      if (target && target.mode === "new_row") {
+        await renderNewRowPage(outDoc, srcDoc, i - 1, target, boldFont, regularFont);
+        processedCount += 1;
+        results.push({ page: i, status: "processed", orderNo: target.orderNo });
+      } else if (target) {
+        await renderFallbackPage(outDoc, srcDoc, i - 1, target);
         processedCount += 1;
         results.push({ page: i, status: "processed", orderNo: target.orderNo });
       } else {
+        const [copiedPage] = await outDoc.copyPages(srcDoc, [i - 1]);
+        outDoc.addPage(copiedPage);
         skippedCount += 1;
         results.push({ page: i, status: "skipped", orderNo: null });
       }
     }
 
     setProgress(totalPages, totalPages, "Building output PDF...");
-    const modifiedBytes = await pdfLibDoc.save();
+    const modifiedBytes = await outDoc.save();
     const modifiedForPreview = modifiedBytes.slice(0);
 
     const outBlob = new Blob([modifiedBytes], { type: "application/pdf" });
@@ -344,7 +428,7 @@ async function handlePdfFile(file) {
     state.pageResults = results;
     state.totalPages = totalPages;
 
-    const firstSize = libPages[0].getSize();
+    const firstSize = srcPages[0].getSize();
     pageSizeInfoEl.textContent = `${Math.round(firstSize.width)} x ${Math.round(firstSize.height)} pt`;
     processedCountEl.textContent = String(processedCount);
     skippedCountEl.textContent = String(skippedCount);
