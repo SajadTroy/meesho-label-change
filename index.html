@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meesho Label Order Barcode Tool</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <div>
+        <h1>Meesho Label Barcode Converter</h1>
+        <p class="subtitle">Replaces each label's Order No. with a Code 128 barcode and order number text while preserving exact PDF page dimensions.</p>
+      </div>
+      <span class="badge">Client-Side PDF</span>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="card upload-card" aria-labelledby="upload-heading">
+      <h2 id="upload-heading" class="sr-only">Upload Shipping Label PDF</h2>
+      <label id="dropzone" class="dropzone" for="file-input" tabindex="0">
+        <input id="file-input" type="file" accept="application/pdf" class="sr-only">
+        <div class="dropzone-icon" aria-hidden="true">PDF</div>
+        <div class="dropzone-text">
+          <strong>Drop Meesho shipping label PDF here</strong>
+          <span>or click to choose a file from your computer</span>
+        </div>
+        <div id="file-name" class="file-name" hidden></div>
+      </label>
+
+      <div id="status-bar" class="status-bar" hidden aria-live="polite">
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <span id="progress-text" class="progress-text">Preparing...</span>
+      </div>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+    </section>
+
+    <section id="summary-panel" class="card summary-panel" hidden aria-labelledby="summary-heading">
+      <div class="summary-header">
+        <h2 id="summary-heading">Conversion Summary</h2>
+        <button id="download-btn" type="button" class="btn-primary" disabled>Download Updated PDF</button>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">Barcodes Added</span>
+          <strong id="processed-count" class="stat-value">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Pages Skipped</span>
+          <strong id="skipped-count" class="stat-value">0</strong>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">Page Size Preserved</span>
+          <strong id="page-size-info" class="stat-value">-</strong>
+        </div>
+      </div>
+    </section>
+
+    <section id="preview-section" class="card preview-section" hidden aria-labelledby="preview-heading">
+      <div class="preview-header">
+        <div>
+          <h2 id="preview-heading">Before &amp; After Preview</h2>
+          <span id="page-order-badge" class="order-badge"></span>
+        </div>
+        <div class="pager">
+          <button id="prev-page-btn" type="button" class="btn-secondary">Previous</button>
+          <span id="page-indicator" class="page-indicator">Page 1 of 1</span>
+          <button id="next-page-btn" type="button" class="btn-secondary">Next</button>
+        </div>
+      </div>
+
+      <div class="preview-grid">
+        <figure class="preview-pane">
+          <figcaption>Original Label</figcaption>
+          <div class="canvas-wrap">
+            <canvas id="original-canvas"></canvas>
+          </div>
+        </figure>
+        <figure class="preview-pane">
+          <figcaption>Updated Label (Code 128 Order No.)</figcaption>
+          <div class="canvas-wrap">
+            <canvas id="modified-canvas"></canvas>
+          </div>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
